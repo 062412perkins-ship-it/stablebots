@@ -39,9 +39,17 @@ jobs:
               echo "loom_version=$L" >> gradle.properties
             fi
             chmod +x gradlew
-            echo "--- final gradle.properties ---"
             cat gradle.properties
           } 2>&1 | tee setup.log
+
+      - name: Port code to the 1.21.11 API names
+        run: |
+          cd src/main/java/com/stablebots
+          grep -rl 'getPos()' . | xargs -r sed -i 's/\.getPos()/.getEntityPos()/g'
+          sed -i 's/\bbot\.getServer()/bot.getEntityWorld().getServer()/g; s/\bb\.getServer()/b.getEntityWorld().getServer()/g' bot/BotBrain.java chat/ChatDirector.java trade/TradeAgent.java
+          sed -i 's/ getServer()\.getPlayerManager()/ getEntityWorld().getServer().getPlayerManager()/' bot/BotPlayer.java
+          cd -
+          echo "tasks.withType(JavaCompile).configureEach { options.compilerArgs.addAll(['-Xmaxerrs', '1000']) }" >> build.gradle
 
       - name: Build
         run: |
@@ -52,13 +60,17 @@ jobs:
         if: failure()
         run: |
           {
+            echo '## Missing symbols (unique, with count)'
+            echo '```'
+            grep -E '^\s+(symbol|location):' build.log | sed 's/^ *//' | paste - - | sort | uniq -c | sort -rn | head -80
+            echo '```'
+            echo '## Other errors'
+            echo '```'
+            grep -E 'error:' build.log | grep -v 'cannot find symbol' | sed 's#.*/stablebots/##' | head -60
+            echo '```'
             echo '## Setup'
             echo '```'
-            tail -40 setup.log 2>/dev/null
-            echo '```'
-            echo '## Build errors'
-            echo '```'
-            grep -n -E "error:|What went wrong|Could not|FAILURE" -A6 build.log 2>/dev/null | head -150
+            tail -25 setup.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
