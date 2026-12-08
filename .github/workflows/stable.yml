@@ -7,25 +7,36 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Borrow Gradle wrapper and versions from Fabric's official template
+      - name: Borrow Gradle wrapper and versions from Fabric's 1.21.11 template
         run: |
-          git clone --depth 1 https://github.com/FabricMC/fabric-example-mod /tmp/tpl
-          cp -a /tmp/tpl/gradle ./gradle
-          cp /tmp/tpl/gradlew /tmp/tpl/gradlew.bat ./
-          cp /tmp/tpl/gradle.properties ./gradle.properties
-          grep -q '^mod_version' gradle.properties || echo 'mod_version=1.0.0' >> gradle.properties
-          chmod +x gradlew
-          echo "--- gradle.properties ---"
-          cat gradle.properties
-          echo "--- template build.gradle (for reference) ---"
-          cat /tmp/tpl/build.gradle
+          set -o pipefail
+          {
+            git clone --depth 1 --branch 1.21.11 https://github.com/FabricMC/fabric-example-mod /tmp/tpl || {
+              echo "No 1.21.11 branch. Available branches:"
+              git ls-remote --heads https://github.com/FabricMC/fabric-example-mod
+              exit 1
+            }
+            cp -a /tmp/tpl/gradle ./gradle
+            cp /tmp/tpl/gradlew /tmp/tpl/gradlew.bat ./
+            cp /tmp/tpl/gradle.properties ./gradle.properties
+            grep -q '^mod_version' gradle.properties || echo 'mod_version=1.0.0' >> gradle.properties
+            if ! grep -q '^yarn_mappings' gradle.properties; then
+              Y=$(curl -s https://meta.fabricmc.net/v2/versions/yarn/1.21.11 | jq -r '.[0].version')
+              echo "yarn_mappings=$Y" >> gradle.properties
+            fi
+            chmod +x gradlew
+            echo "--- gradle.properties ---"
+            cat gradle.properties
+            echo "--- template build.gradle (reference) ---"
+            cat /tmp/tpl/build.gradle
+          } 2>&1 | tee setup.log
 
       - name: Build
         run: |
@@ -36,9 +47,13 @@ jobs:
         if: failure()
         run: |
           {
+            echo '## Setup'
+            echo '```'
+            tail -70 setup.log 2>/dev/null
+            echo '```'
             echo '## Build errors'
             echo '```'
-            grep -n -E "error:|What went wrong|Could not|FAILURE" -A6 build.log | head -150
+            grep -n -E "error:|What went wrong|Could not|FAILURE" -A6 build.log 2>/dev/null | head -150
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
