@@ -12,30 +12,35 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
-      - name: Borrow Gradle wrapper and versions from Fabric's 1.21.11 template
+      - name: Gradle wrapper from Fabric template, versions forced to 1.21.11
         run: |
           set -o pipefail
           {
-            git clone --depth 1 --branch 1.21.11 https://github.com/FabricMC/fabric-example-mod /tmp/tpl || {
-              echo "No 1.21.11 branch. Available branches:"
-              git ls-remote --heads https://github.com/FabricMC/fabric-example-mod
-              exit 1
-            }
+            git clone --depth 1 https://github.com/FabricMC/fabric-example-mod /tmp/tpl
             cp -a /tmp/tpl/gradle ./gradle
             cp /tmp/tpl/gradlew /tmp/tpl/gradlew.bat ./
             cp /tmp/tpl/gradle.properties ./gradle.properties
-            grep -q '^mod_version' gradle.properties || echo 'mod_version=1.0.0' >> gradle.properties
-            if ! grep -q '^yarn_mappings' gradle.properties; then
-              Y=$(curl -s https://meta.fabricmc.net/v2/versions/yarn/1.21.11 | jq -r '.[0].version')
-              echo "yarn_mappings=$Y" >> gradle.properties
+            MC=1.21.11
+            YARN=$(curl -s "https://meta.fabricmc.net/v2/versions/yarn/$MC" | jq -r '.[0].version')
+            LOADER=$(curl -s "https://meta.fabricmc.net/v2/versions/loader" | jq -r '[.[] | select(.stable)][0].version')
+            API=$(curl -s "https://api.modrinth.com/v2/project/fabric-api/version?game_versions=%5B%22$MC%22%5D&loaders=%5B%22fabric%22%5D" | jq -r '.[0].version_number')
+            {
+              echo
+              echo "minecraft_version=$MC"
+              echo "yarn_mappings=$YARN"
+              echo "loader_version=$LOADER"
+              echo "fabric_version=$API"
+              echo "mod_version=1.0.0"
+            } >> gradle.properties
+            if ! grep -q '^loom_version' gradle.properties; then
+              L=$(curl -s https://maven.fabricmc.net/net/fabricmc/fabric-loom/maven-metadata.xml | grep -oP '(?<=<release>)[^<]+' | head -1)
+              echo "loom_version=$L" >> gradle.properties
             fi
             chmod +x gradlew
-            echo "--- gradle.properties ---"
+            echo "--- final gradle.properties ---"
             cat gradle.properties
-            echo "--- template build.gradle (reference) ---"
-            cat /tmp/tpl/build.gradle
           } 2>&1 | tee setup.log
 
       - name: Build
@@ -49,7 +54,7 @@ jobs:
           {
             echo '## Setup'
             echo '```'
-            tail -70 setup.log 2>/dev/null
+            tail -40 setup.log 2>/dev/null
             echo '```'
             echo '## Build errors'
             echo '```'
