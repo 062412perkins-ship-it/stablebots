@@ -1,0 +1,48 @@
+name: Build StableBots
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Borrow Gradle wrapper and versions from Fabric's official template
+        run: |
+          git clone --depth 1 https://github.com/FabricMC/fabric-example-mod /tmp/tpl
+          cp -a /tmp/tpl/gradle ./gradle
+          cp /tmp/tpl/gradlew /tmp/tpl/gradlew.bat ./
+          cp /tmp/tpl/gradle.properties ./gradle.properties
+          grep -q '^mod_version' gradle.properties || echo 'mod_version=1.0.0' >> gradle.properties
+          chmod +x gradlew
+          echo "--- gradle.properties ---"
+          cat gradle.properties
+          echo "--- template build.gradle (for reference) ---"
+          cat /tmp/tpl/build.gradle
+
+      - name: Build
+        run: |
+          set -o pipefail
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Summarize errors
+        if: failure()
+        run: |
+          {
+            echo '## Build errors'
+            echo '```'
+            grep -n -E "error:|What went wrong|Could not|FAILURE" -A6 build.log | head -150
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stablebots-jar
+          path: build/libs/*.jar
